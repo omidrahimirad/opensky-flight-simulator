@@ -1,10 +1,16 @@
-# OpenSky Flight
+# OpenSky Flight 2.0
 
 OpenSky Flight is a small, original 3D flight simulator that runs entirely in a desktop or mobile web browser. It uses procedural low-poly aircraft and scenery to deliver a lightweight third-person flying experience with no downloads, account, backend, or paid API.
 
 The project was visually inspired by the broad menu, hangar, and flight-view structure of mobile flight simulators, but contains no copied game logos, models, textures, sounds, or proprietary content.
 
 ## Features
+
+- Three mission types: regional service, gusting crosswind, and golden-hour precision landing
+- Persistent pilot XP, flight count, best score and levels; precision missions require a tighter centerline touchdown
+- Live 3D cockpit with primary flight displays, attitude horizon, airspeed, altitude, heading and vertical speed
+- Rolling terrain with ground-contact height, varied lighting/weather, aircraft reflections and moving airport service traffic
+- Layered procedural engine, wind and wheel audio with simulated touchdown sound
 
 - Cinematic 3D hangar main menu
 - Three original aircraft:
@@ -50,7 +56,7 @@ For takeoff, smoothly advance the throttle, keep the aircraft centered with `A` 
 ### Mobile
 
 - Vertical throttle slider on the left
-- Direction pad for pitch and roll
+- Analog touch joystick for simultaneous pitch and roll
 - `L` / `R` rudder buttons
 - Brake, camera, and reset buttons
 

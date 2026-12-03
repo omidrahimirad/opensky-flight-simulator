@@ -5,6 +5,7 @@ interface AirTrafficRadioOptions {
   origin: AirportDefinition;
   destination: AirportDefinition;
   volume: number;
+  wind: number;
   onTransmission: (message: string) => void;
   onSquelch: () => void;
 }
@@ -33,7 +34,7 @@ export class AirTrafficRadio {
     const ready = telemetry.elapsed - this.lastTransmission > 6;
     if (this.stage === 0 && telemetry.elapsed > 1.2) {
       this.transmit(
-        `${this.options.aircraftName}, ${this.options.origin.code} ground. Taxi to the active runway. Wind calm.`,
+        `${this.options.aircraftName}, ${this.options.origin.code} ground. Runway ready. ${this.options.wind > 0 ? 'Crosswind ' + Math.round(this.options.wind * 1.944) + ' knots.' : 'Wind calm.'}`,
         telemetry.elapsed,
       );
       this.stage = 1;

@@ -2,6 +2,7 @@ import './styles.css';
 import { AIRCRAFT, getAircraft } from './data/aircraft';
 import { AIRPORTS, getAirport, getRouteDistance } from './data/airports';
 import { FlightGame } from './game/FlightGame';
+import { MISSIONS, missionId, pilotProgress } from './game/Missions';
 import { HangarScene } from './scene/HangarScene';
 import { loadRoute, loadSelectedAircraft, loadSettings, saveRoute, saveSelectedAircraft, saveSettings } from './storage';
 import type { AircraftDefinition, RouteSelection, Settings } from './types';
@@ -51,15 +52,15 @@ class OpenSkyApp {
           </a>
           <div class="topbar-status">
             <span><i class="status-dot"></i> SIM READY</span>
-            <span class="hide-small">LOCAL WEATHER · CLEAR</span>
+            <span class="hide-small">PILOT LVL ${1 + Math.floor(pilotProgress().xp / 250)} · ${pilotProgress().xp} XP</span>
           </div>
         </header>
 
         <section class="menu-layout" aria-labelledby="menu-title">
           <div class="menu-copy">
-            <p class="eyebrow">Your runway is waiting</p>
+            <p class="eyebrow">OpenSky Flight 2.0 · ${pilotProgress().flights} completed flights</p>
             <h1 id="menu-title">The horizon<br /><em>belongs to you.</em></h1>
-            <p>Take an original low-poly aircraft from the apron to open sky. No downloads, no account—just fly.</p>
+            <p>Choose a mission, master the aircraft and build your pilot record. No downloads, no account—just fly.</p>
           </div>
           <nav class="menu-actions" aria-label="Main menu">
             <button class="menu-button primary" id="continue-button">
@@ -155,6 +156,7 @@ class OpenSkyApp {
               <div><small>DISTANCE</small><strong id="route-distance">${(getRouteDistance(this.route) / 1000).toFixed(1)} KM</strong></div>
               <div><small>EST. FLIGHT</small><strong id="route-duration">${Math.max(3, Math.round(getRouteDistance(this.route) / 1150))} MIN</strong></div>
             </div>
+            <label class="mission-select">FLIGHT MISSION<select id="mission-select">${Object.entries(MISSIONS).map(([id,m]) => `<option value="${id}" ${missionId(this.route.mission) === id ? 'selected' : ''}>${m.name}</option>`).join('')}</select><small id="mission-detail">${MISSIONS[missionId(this.route.mission)].detail}</small></label>
             <button class="select-button" id="confirm-route"><span>CONFIRM ROUTE</span><b>CHOOSE AIRCRAFT →</b></button>
           </aside>
         </section>
@@ -173,6 +175,7 @@ class OpenSkyApp {
       this.route = {
         originId: originSelect.value as RouteSelection['originId'],
         destinationId: destinationSelect.value as RouteSelection['destinationId'],
+        mission: this.route.mission,
       };
       const nextOrigin = getAirport(this.route.originId);
       const nextDestination = getAirport(this.route.destinationId);
@@ -185,6 +188,10 @@ class OpenSkyApp {
       this.setText('#route-duration', `${Math.max(3, Math.round(distance / 1150))} MIN`);
     };
     originSelect.addEventListener('change', () => refreshRoute('origin'));
+    this.requireElement<HTMLSelectElement>('#mission-select').addEventListener('change', e => {
+      this.route.mission = missionId((e.target as HTMLSelectElement).value);
+      this.setText('#mission-detail', MISSIONS[this.route.mission].detail);
+    });
     destinationSelect.addEventListener('change', () => refreshRoute('destination'));
     this.requireElement('#swap-route').addEventListener('click', () => {
       const originValue = originSelect.value;
@@ -387,7 +394,7 @@ class OpenSkyApp {
       <main class="flight-shell">
         <canvas id="flight-canvas" class="scene-canvas" aria-label="3D flight simulator"></canvas>
         <div class="flight-shade"></div>
-        <div class="cockpit-interior" aria-hidden="true"><span></span><i></i></div>
+        <div class="mission-strip"><b>${MISSIONS[missionId(this.route.mission)].name}</b><span id="mission-stage">DEPARTURE</span><small id="wind-readout">WIND CALM</small></div>
         <header class="flight-topbar">
           <button class="glass-button pause-button" id="pause-button" aria-label="Pause flight">Ⅱ</button>
           <div class="flight-identity"><span>${aircraft.name}</span><small id="flight-phase">READY</small></div>
@@ -479,6 +486,8 @@ class OpenSkyApp {
               <div><small>TOUCHDOWN</small><strong id="complete-landing-speed">-- KM/H</strong></div>
               <div><small>FINAL HDG</small><strong id="complete-heading">000°</strong></div>
               <div><small>LANDING GRADE</small><strong id="complete-grade">A</strong></div>
+              <div><small>VERTICAL IMPACT</small><strong id="complete-sink">--</strong></div>
+              <div><small>PILOT SCORE / XP</small><strong id="complete-xp">--</strong></div>
             </div>
             <button class="select-button" id="complete-restart"><span>FLY AGAIN</span><b>RESTART →</b></button>
             <button class="pause-option" id="complete-main-menu">Main menu <b>⌂</b></button>

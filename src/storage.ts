@@ -1,4 +1,5 @@
 import { DEFAULT_ROUTE } from './data/airports';
+import { missionId } from './game/Missions';
 import type { AircraftId, AirportId, RouteSelection, Settings } from './types';
 
 const AIRCRAFT_KEY = 'opensky-selected-aircraft';
@@ -18,7 +19,7 @@ export function loadRoute(): RouteSelection {
   try {
     const saved = JSON.parse(localStorage.getItem(ROUTE_KEY) ?? '{}') as Partial<RouteSelection>;
     if (isAirportId(saved.originId) && isAirportId(saved.destinationId) && saved.originId !== saved.destinationId) {
-      return { originId: saved.originId, destinationId: saved.destinationId };
+      return { originId: saved.originId, destinationId: saved.destinationId, mission: missionId(saved.mission) };
     }
   } catch {
     // Fall through to the default route when stored data is malformed.

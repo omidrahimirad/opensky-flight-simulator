@@ -3,6 +3,9 @@ export class EngineAudio {
   private oscillator: OscillatorNode | null = null;
   private gain: GainNode | null = null;
   private filter: BiquadFilterNode | null = null;
+  private windGain: GainNode | null = null;
+  private wheelGain: GainNode | null = null;
+  private noise: AudioBufferSourceNode | null = null;
 
   constructor(private volume: number) {}
 
@@ -23,15 +26,39 @@ export class EngineAudio {
     this.gain.gain.value = 0;
     this.oscillator.connect(this.filter).connect(this.gain).connect(this.context.destination);
     this.oscillator.start();
+    const buffer = this.context.createBuffer(1, this.context.sampleRate * 2, this.context.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    this.noise = this.context.createBufferSource();
+    this.noise.buffer = buffer; this.noise.loop = true;
+    this.windGain = this.context.createGain(); this.windGain.gain.value = 0;
+    this.wheelGain = this.context.createGain(); this.wheelGain.gain.value = 0;
+    const windFilter = this.context.createBiquadFilter(); windFilter.type = 'bandpass'; windFilter.frequency.value = 880; windFilter.Q.value = 0.35;
+    const wheelFilter = this.context.createBiquadFilter(); wheelFilter.type = 'lowpass'; wheelFilter.frequency.value = 140;
+    this.noise.connect(windFilter).connect(this.windGain).connect(this.context.destination);
+    this.noise.connect(wheelFilter).connect(this.wheelGain).connect(this.context.destination);
+    this.noise.start();
   }
 
-  update(throttle: number, speed: number): void {
+  update(throttle: number, speed: number, onGround = false): void {
     if (!this.context || !this.oscillator || !this.gain || !this.filter) return;
     const now = this.context.currentTime;
     this.oscillator.frequency.setTargetAtTime(36 + throttle * 62 + speed * 0.09, now, 0.08);
     this.filter.frequency.setTargetAtTime(140 + throttle * 520, now, 0.08);
     this.gain.gain.setTargetAtTime(this.volume * (0.012 + throttle * 0.045), now, 0.12);
+    this.windGain?.gain.setTargetAtTime(this.volume * Math.min(0.12, speed / 1000), now, 0.15);
+    this.wheelGain?.gain.setTargetAtTime(onGround ? this.volume * Math.min(0.19, speed / 240) : 0, now, 0.12);
   }
+
+  touchdown(speed: number): void {
+    if (!this.context || !this.wheelGain) return;
+    const now = this.context.currentTime;
+    this.wheelGain.gain.cancelScheduledValues(now);
+    this.wheelGain.gain.setValueAtTime(this.volume * Math.min(0.5, 0.13 + speed * 0.06), now);
+    this.wheelGain.gain.setTargetAtTime(0, now + 0.08, 0.15);
+  }
+
+  pause(): void { void this.context?.suspend(); }
 
   setVolume(volume: number): void {
     this.volume = volume;
@@ -59,6 +86,7 @@ export class EngineAudio {
 
   destroy(): void {
     this.oscillator?.stop();
+    this.noise?.stop();
     void this.context?.close();
     this.context = null;
     this.oscillator = null;

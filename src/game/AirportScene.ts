@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import type { AirportDefinition } from '../types';
+import type { MissionId } from './Missions';
+import { terrainHeight } from './Terrain';
 
 export interface ScenicWorld {
   destinationBeacon: THREE.Group;
@@ -33,13 +35,29 @@ export function buildAirport(
   scene: THREE.Scene,
   origin: AirportDefinition,
   destination: AirportDefinition,
+  mission: MissionId = 'regional',
 ): ScenicWorld {
-  scene.fog = new THREE.FogExp2(0xa9c4c9, 0.000087);
-  createSky(scene);
+  scene.fog = new THREE.FogExp2(mission === 'crosswind' ? 0xa3b0ba : mission === 'precision' ? 0xd5b49a : 0xa9c4c9, mission === 'crosswind' ? 0.00016 : 0.000087);
+  createSky(scene, mission);
 
   const groundMaterial = standardMaterial(0x779062, 0.96);
   groundMaterial.map = createSurfaceTexture(false, 1000);
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(20000, 20000), groundMaterial);
+  const terrainGeometry = new THREE.PlaneGeometry(24000, 24000, 120, 120);
+  const terrainPositions = terrainGeometry.getAttribute('position');
+  const terrainColors: number[] = [];
+  const color = new THREE.Color();
+  for (let i = 0; i < terrainPositions.count; i++) {
+    const x = terrainPositions.getX(i), z = -terrainPositions.getY(i);
+    terrainPositions.setZ(i, terrainHeight(x, z, [origin, destination]));
+    const variation = Math.sin(x * .0011) * Math.cos(z * .0013) * .11 + Math.sin(x * .0032 + z * .002) * .06;
+    color.setHSL(0.255 + variation * .24, .24 + variation * .3, .62 + variation);
+    terrainColors.push(color.r, color.g, color.b);
+  }
+  terrainGeometry.setAttribute('color', new THREE.Float32BufferAttribute(terrainColors, 3));
+  terrainGeometry.computeVertexNormals();
+  groundMaterial.color.setHex(0xb7c4a2);
+  groundMaterial.vertexColors = true;
+  const ground = new THREE.Mesh(terrainGeometry, groundMaterial);
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
   scene.add(ground);
@@ -49,12 +67,14 @@ export function buildAirport(
   createAirportComplex(scene, destination, false);
   createLandscape(scene, origin, destination);
   const cloudLayer = createClouds(scene, origin, destination);
+  if (mission === 'crosswind') cloudLayer.scale.y = 0.66;
   const destinationBeacon = createDestinationBeacon(scene, destination);
   const updateAmbientTraffic = createAmbientTraffic(scene, origin, destination);
+  const serviceTraffic = createServiceTraffic(scene, [origin, destination]);
 
   const hemisphere = new THREE.HemisphereLight(0xbfe9ff, 0x3e4935, 1.72);
   const sunOffset = new THREE.Vector3(-1600, 925, 770);
-  const sun = new THREE.DirectionalLight(0xffd5a0, 4.05);
+  const sun = new THREE.DirectionalLight(mission === 'precision' ? 0xffad64 : 0xffe3bd, mission === 'crosswind' ? 1.45 : 4.05);
   sun.position.set(origin.x + sunOffset.x, sunOffset.y, origin.z + sunOffset.z);
   sun.target.position.set(origin.x, 0, origin.z);
   sun.castShadow = true;
@@ -81,7 +101,34 @@ export function buildAirport(
     sun.position.copy(lightingAnchor).add(sunOffset);
     sun.target.position.copy(lightingAnchor);
   };
-  return { destinationBeacon, cloudLayer, updateAmbientTraffic, updateLighting };
+  return { destinationBeacon, cloudLayer, updateAmbientTraffic: time => { updateAmbientTraffic(time); serviceTraffic(time); }, updateLighting };
+}
+
+function createServiceTraffic(scene: THREE.Scene, airports: AirportDefinition[]): (time: number) => void {
+  const vehicles: { group: THREE.Group; airport: AirportDefinition; index: number }[] = [];
+  const rubber = standardMaterial(0x202429);
+  for (const airport of airports) for (let index = 0; index < 5; index++) {
+    const group = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BoxGeometry(2.7, 1.5, 5.6), standardMaterial(index % 2 ? 0xe8b953 : 0xe2e8e7, 0.45));
+    body.position.y = 1.1; body.castShadow = true;
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.1, 1.65), standardMaterial(0x244452, 0.22));
+    cabin.position.set(0, 2.05, -1.4);
+    group.add(body, cabin);
+    for (const x of [-1.2, 1.2]) for (const z of [-1.6, 1.6]) {
+      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, .25, 10), rubber);
+      wheel.rotation.z = Math.PI / 2; wheel.position.set(x, .45, z); group.add(wheel);
+    }
+    scene.add(group); vehicles.push({ group, airport, index });
+  }
+  return time => vehicles.forEach(({ group, airport, index }) => {
+    const phase = (time * 0.008 + index * 0.19) % 1;
+    const angle = phase * Math.PI * 2;
+    const x = 560 + Math.sin(angle) * 40;
+    const z = Math.cos(angle) * 730;
+    const heading = -THREE.MathUtils.degToRad(airport.heading);
+    group.position.set(x, 0, z).applyAxisAngle(new THREE.Vector3(0, 1, 0), heading).add(new THREE.Vector3(airport.x, 0, airport.z));
+    group.rotation.y = heading + Math.atan2(-Math.cos(angle) * 40, Math.sin(angle) * 730);
+  });
 }
 
 function createSurfaceTexture(asphalt: boolean, repeat: number): THREE.CanvasTexture {
@@ -105,16 +152,16 @@ function createSurfaceTexture(asphalt: boolean, repeat: number): THREE.CanvasTex
   return texture;
 }
 
-function createSky(scene: THREE.Scene): void {
+function createSky(scene: THREE.Scene, mission: MissionId): void {
   const geometry = new THREE.SphereGeometry(11000, 24, 12);
   const sunPosition = new THREE.Vector3(-5200, 3000, 2500);
   const sunDirection = sunPosition.clone().normalize();
   const material = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     uniforms: {
-      topColor: { value: new THREE.Color(0x0b4779) },
-      horizonColor: { value: new THREE.Color(0x83bdc8) },
-      bottomColor: { value: new THREE.Color(0xffaa69) },
+      topColor: { value: new THREE.Color(mission === 'crosswind' ? 0x536c80 : mission === 'precision' ? 0x24416e : 0x165d9c) },
+      horizonColor: { value: new THREE.Color(mission === 'crosswind' ? 0xadc0c7 : mission === 'precision' ? 0xe9a37d : 0xa9d4e3) },
+      bottomColor: { value: new THREE.Color(mission === 'precision' ? 0xff8758 : 0xded7b9) },
       sunDirection: { value: sunDirection },
     },
     vertexShader: `varying vec3 vPosition; void main() { vPosition = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
@@ -825,7 +872,7 @@ function createTerrainPatches(scene: THREE.Scene, origin: AirportDefinition, des
       new THREE.MeshStandardMaterial({ color: 0x3b8ca7, roughness: 0.25, metalness: 0.2, transparent: true, opacity: 0.9 }),
     );
     water.rotation.x = -Math.PI / 2;
-    water.position.set(coast.x + 3000, -0.08, coast.z);
+    water.position.set(coast.x + 4500, 0.018, coast.z);
     scene.add(water);
   }
 }
@@ -846,8 +893,8 @@ function createLandscape(scene: THREE.Scene, origin: AirportDefinition, destinat
       const index = paletteIndex + instance * mountainColors.length;
       const angle = (index / (count * mountainColors.length)) * Math.PI * 2 + seededUnit(index * 5 + 2) * 0.09;
       const distance = 5900 + seededUnit(index * 7 + 8) * 1700;
-      const radius = 480 + seededUnit(index * 11 + 3) * 650;
-      const height = 380 + seededUnit(index * 13 + 4) * 850;
+      const radius = 750 + seededUnit(index * 11 + 3) * 850;
+      const height = 280 + seededUnit(index * 13 + 4) * 700;
       mountainDummy.position.set(midpointX + Math.cos(angle) * distance, -18, midpointZ + Math.sin(angle) * distance);
       mountainDummy.rotation.set(0, seededUnit(index * 17 + 9) * Math.PI * 2, 0);
       mountainDummy.scale.set(radius, height, radius * (0.68 + seededUnit(index * 19 + 1) * 0.48));
@@ -896,13 +943,14 @@ function createLandscape(scene: THREE.Scene, origin: AirportDefinition, destinat
     if (isAirportClearZone) continue;
     const scale = 0.72 + seededUnit(candidate * 59 + 17) * 0.76;
     const paletteIndex = placed % foliageMeshes.length;
-    trunkDummy.position.set(x, 3 * scale, z);
+    const groundHeight = terrainHeight(x, z, [origin, destination]);
+    trunkDummy.position.set(x, groundHeight + 3 * scale, z);
     trunkDummy.scale.set(scale, scale, scale);
     trunkDummy.rotation.set(0, seededUnit(candidate * 61 + 19) * Math.PI * 2, 0);
     trunkDummy.updateMatrix();
     trunkMesh.setMatrixAt(placed, trunkDummy.matrix);
 
-    foliageDummy.position.set(x, (paletteIndex === 2 ? 8 : 7.4) * scale, z);
+    foliageDummy.position.set(x, groundHeight + (paletteIndex === 2 ? 8 : 7.4) * scale, z);
     foliageDummy.scale.set(scale, scale, scale);
     foliageDummy.rotation.copy(trunkDummy.rotation);
     foliageDummy.updateMatrix();
@@ -1089,23 +1137,23 @@ function createClouds(scene: THREE.Scene, origin: AirportDefinition, destination
     transparent: true,
     opacity: 0.86,
     depthWrite: false,
-    flatShading: true,
+    flatShading: false,
   });
   const cloudShadowMaterial = new THREE.MeshLambertMaterial({
     color: 0x6f879d,
     transparent: true,
     opacity: 0.28,
     depthWrite: false,
-    flatShading: true,
+    flatShading: false,
   });
   const cloudHighlightMaterial = new THREE.MeshLambertMaterial({
     color: 0xffd6b4,
     transparent: true,
     opacity: 0.25,
     depthWrite: false,
-    flatShading: true,
+    flatShading: false,
   });
-  const cloudGeometry = new THREE.IcosahedronGeometry(1, 1);
+  const cloudGeometry = new THREE.IcosahedronGeometry(1, 2);
   const puffCount = 28 * 7;
   const cloudPieces = new THREE.InstancedMesh(cloudGeometry, cloudMaterial, puffCount);
   const cloudShadows = new THREE.InstancedMesh(cloudGeometry, cloudShadowMaterial, puffCount);
@@ -1126,7 +1174,7 @@ function createClouds(scene: THREE.Scene, origin: AirportDefinition, destination
       localPosition
         .set((puff - 3) * 31, Math.sin(puff * 1.7) * 12, (puff % 2) * 20)
         .applyAxisAngle(new THREE.Vector3(0, 1, 0), rotation);
-      cloudScale.set(46 + puff * 5, 23 + (puff % 3) * 9, 30 + puff * 3);
+      cloudScale.set(85 + puff * 9, 40 + (puff % 3) * 18, 64 + puff * 5);
       dummy.position.copy(clusterPosition).add(localPosition);
       dummy.rotation.set(0, rotation, 0);
       dummy.scale.copy(cloudScale);

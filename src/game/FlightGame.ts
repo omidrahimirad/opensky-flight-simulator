@@ -7,6 +7,9 @@ import { AirTrafficRadio } from './AirTrafficRadio';
 import { EngineAudio } from './EngineAudio';
 import { FlightPhysics, type FlightTelemetry } from './FlightPhysics';
 import { InputController } from './InputController';
+import { Cockpit } from '../scene/Cockpit';
+import { createEnvironmentLighting } from '../scene/EnvironmentLighting';
+import { awardFlight, landingScore, MISSIONS, missionId } from './Missions';
 
 interface FlightGameOptions {
   container: HTMLElement;
@@ -33,6 +36,12 @@ export class FlightGame {
   private readonly cameraTarget = new THREE.Vector3();
   private readonly cameraLookAt = new THREE.Vector3();
   private readonly cameraPosition = new THREE.Vector3();
+  private readonly cockpit = new Cockpit();
+  private readonly reflection: THREE.WebGLRenderTarget;
+  private hasFlown = false;
+  private touchdownCenter = Infinity;
+  private touchdownAlignment = 180;
+  private landedOnRunway = false;
   private raf = 0;
   private lastTime = 0;
   private simulationTime = 0;
@@ -60,13 +69,18 @@ export class FlightGame {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.12;
+    this.reflection = createEnvironmentLighting(this.renderer);
+    this.scene.environment = this.reflection.texture;
+    this.scene.environmentIntensity = 0.38;
 
     this.origin = getAirport(options.route.originId);
     this.destination = getAirport(options.route.destinationId);
-    this.world = buildAirport(this.scene, this.origin, this.destination);
+    this.world = buildAirport(this.scene, this.origin, this.destination, missionId(options.route.mission));
+    this.camera.add(this.cockpit.root);
+    this.scene.add(this.camera);
     this.model = createAircraft(options.aircraft);
     this.scene.add(this.model);
-    this.physics = new FlightPhysics(options.aircraft, options.settings.sensitivity, this.origin);
+    this.physics = new FlightPhysics(options.aircraft, options.settings.sensitivity, this.origin, this.destination);
     this.input = new InputController(options.container);
     this.audio = new EngineAudio(options.settings.volume);
     this.radio = new AirTrafficRadio({
@@ -74,6 +88,7 @@ export class FlightGame {
       origin: this.origin,
       destination: this.destination,
       volume: options.settings.volume,
+      wind: MISSIONS[missionId(options.route.mission)].wind,
       onTransmission: (message) => this.showRadioTransmission(message),
       onSquelch: () => this.audio.playRadioSquelch(),
     });
@@ -98,6 +113,7 @@ export class FlightGame {
     this.paused = paused;
     this.lastTime = performance.now();
     if (!paused) this.audio.start();
+    else this.audio.pause();
     this.radio.setPaused(paused);
   }
 
@@ -107,6 +123,9 @@ export class FlightGame {
     this.flightElapsed = 0;
     this.touchdownSpeed = 0;
     this.touchdownVerticalSpeed = 0;
+    this.hasFlown = this.landedOnRunway = false;
+    this.touchdownCenter = Infinity;
+    this.touchdownAlignment = 180;
     this.input.setMobileThrottle(0);
     this.radio.reset();
     this.options.container.querySelector('#flight-complete')?.classList.remove('is-visible');
@@ -130,6 +149,7 @@ export class FlightGame {
     this.audio.destroy();
     this.radio.destroy();
     disposeObject(this.scene);
+    this.reflection.dispose();
     this.renderer.dispose();
   }
 
@@ -139,14 +159,22 @@ export class FlightGame {
     if (!this.paused) {
       const controls = this.input.update(this.physics.throttle);
       const wasOnGround = this.physics.onGround;
-      const verticalSpeedBeforeUpdate = this.physics.velocity.y;
+      const mission = MISSIONS[missionId(this.options.route.mission)];
+      this.physics.wind.set(mission.wind * (1 + Math.sin(this.simulationTime * 0.7) * 0.22), 0, mission.wind * 0.25);
       this.physics.update(dt, controls);
       this.simulationTime += dt;
       this.flightElapsed += dt;
       if (!wasOnGround && this.physics.onGround) {
         this.touchdownSpeed = this.physics.velocity.length();
-        this.touchdownVerticalSpeed = Math.max(0, -verticalSpeedBeforeUpdate);
+        this.touchdownVerticalSpeed = this.physics.touchdownSink;
+        const local = this.physics.position.clone().sub(new THREE.Vector3(this.destination.x, 0, this.destination.z)).applyAxisAngle(new THREE.Vector3(0, 1, 0), THREE.MathUtils.degToRad(this.destination.heading));
+        this.touchdownCenter = Math.abs(local.x);
+        const angle = Math.abs(((this.physics.getTelemetry().heading - this.destination.heading + 540) % 360) - 180);
+        this.touchdownAlignment = Math.min(angle, 180 - angle);
+        this.landedOnRunway = this.touchdownCenter <= 34 && Math.abs(local.z) <= 850 && this.touchdownVerticalSpeed <= 8 && this.touchdownAlignment <= 35;
+        this.audio.touchdown(this.touchdownVerticalSpeed);
       }
+      this.hasFlown ||= !this.physics.onGround;
       this.syncModel();
       animateAircraftParts(this.model, dt * (9 + this.physics.throttle * 64));
       this.world.destinationBeacon.rotation.y += dt * 0.28;
@@ -155,7 +183,7 @@ export class FlightGame {
       this.world.updateAmbientTraffic(this.simulationTime);
       this.world.updateLighting(this.physics.position);
       this.updateCamera(dt);
-      this.audio.update(this.physics.throttle, this.physics.velocity.length());
+      this.audio.update(this.physics.throttle, this.physics.velocity.length(), this.physics.onGround);
       this.hudAccumulator += dt;
       if (this.hudAccumulator > 0.08) {
         this.hudAccumulator = 0;
@@ -204,6 +232,9 @@ export class FlightGame {
     }
     this.camera.near = mode === 'COCKPIT' ? 0.08 : 0.35;
     this.model.visible = mode !== 'COCKPIT';
+    this.cockpit.root.visible = mode === 'COCKPIT';
+    this.cockpit.root.scale.set(Math.min(1, this.camera.aspect * 1.15), 0.8, 1.5);
+    this.cockpit.root.position.y = 0.10;
     this.options.container.classList.toggle('is-cockpit-view', mode === 'COCKPIT');
     this.camera.up.set(0, 1, 0);
     if (mode === 'COCKPIT') this.camera.up.applyQuaternion(this.physics.orientation);
@@ -226,7 +257,8 @@ export class FlightGame {
     const localZ = -deltaX * Math.sin(destinationHeading) - deltaZ * Math.cos(destinationHeading);
     const insideDestinationAirfield = Math.abs(localX) < 230 && Math.abs(localZ) < 860;
     const wasArrived = this.arrived;
-    const justArrived = insideDestinationAirfield && telemetry.onGround && telemetry.speed < 14;
+    const precision = missionId(this.options.route.mission) === 'precision';
+    const justArrived = this.hasFlown && this.landedOnRunway && insideDestinationAirfield && telemetry.onGround && telemetry.speed < 8 && (!precision || this.touchdownCenter <= 18);
     this.arrived ||= justArrived;
     this.setText('#hud-speed', String(Math.round(telemetry.speed * 3.6)));
     this.setText('#hud-altitude', String(Math.round(telemetry.altitude)));
@@ -251,6 +283,12 @@ export class FlightGame {
               : 'READY'
             : 'AIRBORNE';
     this.setText('#flight-phase', flightPhase);
+    this.setText('#mission-stage', flightPhase);
+    this.setText('#wind-readout', 'WIND ' + Math.round(this.physics.wind.length() * 1.944) + ' KT');
+    if (this.cockpit.root.visible) {
+      const e = new THREE.Euler().setFromQuaternion(this.physics.orientation, 'YXZ');
+      this.cockpit.update(telemetry, e.x, e.z);
+    }
     this.updateFlightCoach(telemetry, destinationDistance, insideDestinationAirfield);
 
     const throttleFill = this.options.container.querySelector<HTMLElement>('#throttle-fill');
@@ -269,20 +307,15 @@ export class FlightGame {
 
   private completeFlight(telemetry: FlightTelemetry): void {
     const landingSpeed = this.touchdownSpeed || telemetry.speed;
-    const headingDifference = Math.abs((((telemetry.heading - this.destination.heading) % 360) + 540) % 360 - 180);
-    const runwayAlignment = Math.min(headingDifference, Math.abs(180 - headingDifference));
-    const grade =
-      this.touchdownVerticalSpeed < 1.8 && runwayAlignment < 8
-        ? 'S'
-        : this.touchdownVerticalSpeed < 3 && runwayAlignment < 15
-          ? 'A'
-          : this.touchdownVerticalSpeed < 4.8
-            ? 'B'
-            : 'C';
+    const runwayAlignment = this.touchdownAlignment;
+    const score = landingScore(this.touchdownVerticalSpeed, runwayAlignment, this.touchdownCenter, landingSpeed, this.options.aircraft.stallSpeed);
+    const grade = score >= 95 ? 'S' : score >= 80 ? 'A' : score >= 60 ? 'B' : 'C';
     this.setText('#complete-time', formatElapsedTime(this.flightElapsed));
     this.setText('#complete-landing-speed', `${Math.round(landingSpeed * 3.6)} KM/H`);
     this.setText('#complete-heading', `${String(Math.round(telemetry.heading)).padStart(3, '0')}°`);
     this.setText('#complete-grade', grade);
+    this.setText('#complete-sink', this.touchdownVerticalSpeed.toFixed(1) + ' M/S');
+    this.setText('#complete-xp', score + '/100 · +' + awardFlight(score, missionId(this.options.route.mission)) + ' XP');
     this.options.container.querySelector('#flight-complete')?.classList.add('is-visible');
     this.audio.update(0, 0);
     this.radio.announceArrival(this.flightElapsed);
@@ -298,7 +331,7 @@ export class FlightGame {
     let instruction = 'Advance throttle smoothly to 100% and keep the aircraft centered.';
     if (insideDestinationAirfield && telemetry.onGround) {
       title = 'LANDING ROLL';
-      instruction = 'Hold SPACE or BRAKE, reduce throttle, and slow below 50 KM/H.';
+      instruction = this.landedOnRunway && (missionId(this.options.route.mission) !== 'precision' || this.touchdownCenter <= 18) ? 'Hold SPACE or BRAKE and slow below 29 KM/H.' : 'Touchdown missed the mission target. Take off and try another approach.';
     } else if (telemetry.onGround && telemetry.speed > this.options.aircraft.rotateSpeed * 0.82) {
       title = 'ROTATE';
       instruction = 'Hold Pitch Up gently to lift off without stalling.';

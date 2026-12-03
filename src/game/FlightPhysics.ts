@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { AircraftDefinition, AirportDefinition, ControlState } from '../types';
+import { terrainHeight } from './Terrain';
 
 const FORWARD = new THREE.Vector3(0, 0, -1);
 const UP = new THREE.Vector3(0, 1, 0);
@@ -28,11 +29,14 @@ export class FlightPhysics {
   private roll = 0;
   private lastVerticalAcceleration = 0;
   private rates = new THREE.Vector3();
+  readonly wind = new THREE.Vector3();
+  touchdownSink = 0;
 
   constructor(
     readonly definition: AircraftDefinition,
     private readonly sensitivity: number,
     private readonly origin: AirportDefinition,
+    private readonly destination: AirportDefinition = origin,
   ) {
     this.reset();
   }
@@ -54,6 +58,7 @@ export class FlightPhysics {
     this.roll = 0;
     this.rates.set(0, 0, 0);
     this.lastVerticalAcceleration = 0;
+    this.touchdownSink = 0;
   }
 
   update(dt: number, controls: ControlState): void {
@@ -128,7 +133,8 @@ export class FlightPhysics {
   }
 
   private updateAir(dt: number, controls: ControlState): void {
-    const speed = this.velocity.length();
+    const airVelocity = this.velocity.clone().sub(this.wind);
+    const speed = airVelocity.length();
     const authority = THREE.MathUtils.clamp(speed / this.definition.stallSpeed, 0.18, 1.2);
     const pitchRate = controls.pitch * 0.48 * this.sensitivity * authority - this.pitch * (Math.abs(controls.pitch) < 0.05 ? 0.55 : 0.12);
     const rollRate = -controls.roll * 0.85 * this.sensitivity * authority - this.roll * (Math.abs(controls.roll) < 0.05 ? 0.85 : 0.12);
@@ -145,7 +151,7 @@ export class FlightPhysics {
     const thrust = forward.clone().multiplyScalar(this.definition.maxThrust * this.throttle);
     const gravity = new THREE.Vector3(0, -this.definition.mass * 9.81, 0);
 
-    const localVelocity = this.velocity.clone().applyQuaternion(this.orientation.clone().invert());
+    const localVelocity = airVelocity.clone().applyQuaternion(this.orientation.clone().invert());
     const angleOfAttack = Math.atan2(-localVelocity.y, Math.max(0.1, -localVelocity.z));
     const separation = 1 - 0.75 * THREE.MathUtils.smoothstep(Math.abs(angleOfAttack), 0.25, 0.55);
     const liftCoefficient = THREE.MathUtils.clamp(0.24 + angleOfAttack * 4.2, -0.65, 1.42) * separation;
@@ -154,7 +160,7 @@ export class FlightPhysics {
     const dynamicPressure = 0.5 * AIR_DENSITY * speed * speed;
     const liftMagnitude = dynamicPressure * this.definition.wingArea * liftCoefficient * stallFactor;
 
-    const velocityDirection = speed > 0.1 ? this.velocity.clone().normalize() : forward.clone();
+    const velocityDirection = speed > 0.1 ? airVelocity.clone().normalize() : forward.clone();
     const liftDirection = aircraftUp.addScaledVector(velocityDirection, -aircraftUp.dot(velocityDirection)).normalize();
     const lift = liftDirection.multiplyScalar(liftMagnitude);
     const dragCoefficient = this.definition.drag * (0.065 + Math.abs(angleOfAttack) * 0.2) + 0.025 * liftCoefficient ** 2 + (controls.brake ? 0.08 : 0);
@@ -185,9 +191,11 @@ export class FlightPhysics {
   }
 
   private resolveGroundContact(): void {
-    const floor = this.definition.gearHeight * this.definition.scale;
+    const floor = this.definition.gearHeight * this.definition.scale + terrainHeight(this.position.x, this.position.z, [this.origin, this.destination]);
+    if (this.onGround && this.velocity.y <= 0) { this.position.y = floor; return; }
     if (this.position.y > floor || this.velocity.y > 0) return;
     const landingSpeed = -this.velocity.y;
+    this.touchdownSink = landingSpeed;
     this.position.y = floor;
     this.velocity.y = 0;
     this.onGround = true;

@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import type { AircraftDefinition } from '../types';
 import { animateAircraftParts, createAircraft, disposeObject } from './aircraftFactory';
+import { createEnvironmentLighting } from './EnvironmentLighting';
 
 export class HangarScene {
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(42, 1, 0.1, 250);
   private readonly renderer: THREE.WebGLRenderer;
+  private readonly reflection: THREE.WebGLRenderTarget;
   private aircraft: THREE.Group | null = null;
   private raf = 0;
   private lastTime = 0;
@@ -20,6 +22,9 @@ export class HangarScene {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.15;
+    this.reflection = createEnvironmentLighting(this.renderer, true);
+    this.scene.environment = this.reflection.texture;
+    this.scene.environmentIntensity = 0.75;
     this.scene.background = new THREE.Color(0x07131d);
     this.scene.fog = new THREE.Fog(0x07131d, 30, 95);
 
@@ -50,6 +55,7 @@ export class HangarScene {
     cancelAnimationFrame(this.raf);
     this.resizeObserver.disconnect();
     this.renderer.dispose();
+    this.reflection.dispose();
     if (this.aircraft) disposeObject(this.aircraft);
   }
 

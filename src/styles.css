@@ -2309,6 +2309,35 @@ kbd {
   100% { opacity: 0; visibility: hidden; }
 }
 
+.mission-select {
+  display: grid; gap: 5px; padding: 9px 14px;
+  border: 1px solid #6dc5bd55; background: #071824e8; color: #a9dbd4;
+  font: 600 .76rem var(--display);
+}
+.mission-select select {
+  width: 100%; color: #edf9ff; background: #183340;
+  border: 1px solid #52717c; padding: 8px; border-radius: 4px; font: inherit;
+}
+.mission-select small { color: #b0c1ca; font-size: .72rem; }
+.mission-strip {
+  position: absolute; z-index: 5; top: 155px; left: 50%;
+  transform: translateX(-50%); display: flex; gap: 10px; align-items: center;
+  max-width: 94vw; padding: 6px 12px; border: 1px solid #88b9c459;
+  background: #081723d9; color: #e0f3f6; border-radius: 6px;
+  font: 600 .72rem var(--display); pointer-events: none;
+}
+.mission-strip span { color: #74dfc6; }
+.mission-strip small { color: #efbe77; white-space: nowrap; }
+@media (max-height: 550px) { .mission-strip { top: 76px; font-size: .62rem; } }
+@media (max-width: 760px) and (min-height: 551px) { .mission-strip { top: 142px; font-size: .6rem; gap: 5px; } }
+@media (max-width: 760px) and (orientation: portrait) {
+  .route-layout { display: flex; flex-direction: column; gap: 10px; padding: 18px 16px; overflow-y: auto; }
+  .route-heading h1 { font-size: clamp(2.4rem, 10vw, 4rem); margin: 0; }
+  .route-heading > p:last-child { display: none; }
+  .route-map { display: none; }
+  .route-panel { width: 100%; margin-top: 0; }
+}
+
 .touch-yoke.analog-stick {
   pointer-events: auto;
   touch-action: none;

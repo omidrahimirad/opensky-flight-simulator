@@ -16,6 +16,7 @@ export interface AirportDefinition {
 export interface RouteSelection {
   originId: AirportId;
   destinationId: AirportId;
+  mission?: import('./game/Missions').MissionId;
 }
 
 export interface AircraftDefinition {
