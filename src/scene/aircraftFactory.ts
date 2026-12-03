@@ -154,13 +154,13 @@ function addFuselage(group: THREE.Group, accent: THREE.Material, length: number,
   for (const side of [-1, 1]) {
     const a = side * 1.62;
     patch(dark, 0.12, 0.91, a - 0.028, a + 0.028, 0.023, 50, 3);
-    // Separate curved windshield panes, with the white shell forming the frame.
-    patch(glass, 0.09, 0.205, side < 0 ? -0.70 : 0.035, side < 0 ? -0.035 : 0.70, 0.019, 14, 12);
-    patch(glass, 0.205, 0.28, side < 0 ? -1.22 : 0.76, side < 0 ? -0.76 : 1.22, 0.019, 10, 10);
+    // Windshields sit on the sloping nose; the crown of the cabin stays solid.
+    patch(glass, 0.055, 0.145, side < 0 ? -1.20 : 0.36, side < 0 ? -0.36 : 1.20, 0.019, 14, 12);
+    patch(glass, 0.151, 0.245, side < 0 ? -1.57 : 0.98, side < 0 ? -0.98 : 1.57, 0.019, 10, 10);
     for (let i = 0; i < windowCount; i++) {
       const t = 0.33 + i * (0.33 / Math.max(1, windowCount - 1));
       const width = windowCount <= 3 ? 0.027 : 0.013;
-      const angle = side * 1.20;
+      const angle = side * 1.43;
       patch(panelLine, t - width - 0.003, t + width + 0.003, angle - 0.19, angle + 0.19, 0.019, 5, 8);
       patch(glass, t - width, t + width, angle - 0.145, angle + 0.145, 0.025, 5, 8);
     }
