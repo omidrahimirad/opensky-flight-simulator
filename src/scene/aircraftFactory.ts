@@ -7,7 +7,7 @@ const pearl = new THREE.MeshPhysicalMaterial({
   metalness: 0.08,
   clearcoat: 0.58,
   clearcoatRoughness: 0.2,
-  flatShading: true,
+  flatShading: false,
 });
 const underside = new THREE.MeshPhysicalMaterial({
   color: 0xbac9ce,
@@ -122,7 +122,7 @@ function createRudderGeometry(
 
 function addFuselage(group: THREE.Group, accent: THREE.Material, length: number, radius: number, windowCount: number): void {
   const body = mesh(
-    new THREE.CylinderGeometry(radius * 0.56, radius, length, 20, 3),
+    new THREE.CylinderGeometry(radius * 0.56, radius, length, 40, 6),
     pearl,
     [0, 0, 0],
     [Math.PI / 2, 0, 0],
@@ -132,7 +132,7 @@ function addFuselage(group: THREE.Group, accent: THREE.Material, length: number,
     0,
     0,
   ]);
-  const nose = mesh(new THREE.SphereGeometry(radius, 18, 10), pearl, [0, 0.02, -length / 2 - radius * 0.42]);
+  const nose = mesh(new THREE.SphereGeometry(radius, 32, 20), pearl, [0, 0.02, -length / 2 - radius * 0.42]);
   nose.scale.set(1, 0.9, 1.55);
   const noseAccent = mesh(new THREE.SphereGeometry(radius * 0.73, 14, 8), accent, [0, -radius * 0.24, -length / 2 - radius * 0.82]);
   noseAccent.scale.set(1, 0.58, 1.08);

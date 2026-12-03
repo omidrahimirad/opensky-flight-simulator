@@ -26,9 +26,16 @@ export class InputController {
     };
     window.addEventListener('keydown', onKeyDown, { passive: false });
     window.addEventListener('keyup', onKeyUp);
+    const clear = (): void => {
+      this.keys.clear();
+      this.mobilePitch = this.mobileRoll = this.mobileYaw = 0;
+      this.container.querySelectorAll('.is-pressed').forEach(el => el.classList.remove('is-pressed'));
+    };
+    window.addEventListener('blur', clear);
     this.cleanups.push(
       () => window.removeEventListener('keydown', onKeyDown),
       () => window.removeEventListener('keyup', onKeyUp),
+      () => window.removeEventListener('blur', clear),
     );
     this.bindMobileControls();
   }
@@ -72,6 +79,47 @@ export class InputController {
   }
 
   private bindMobileControls(): void {
+    const stick = this.container.querySelector<HTMLElement>('.analog-stick');
+    if (stick) {
+      let pointer: number | null = null;
+      const move = (event: PointerEvent): void => {
+        if (pointer !== event.pointerId) return;
+        const rect = stick.getBoundingClientRect();
+        const x = (event.clientX - rect.left - rect.width / 2) / (rect.width * 0.36);
+        const y = (event.clientY - rect.top - rect.height / 2) / (rect.height * 0.36);
+        const magnitude = Math.max(1, Math.hypot(x, y));
+        this.mobileRoll = x / magnitude;
+        this.mobilePitch = -y / magnitude;
+        stick.style.setProperty('--stick-x', String(this.mobileRoll * 36) + '%');
+        stick.style.setProperty('--stick-y', String(-this.mobilePitch * 36) + '%');
+      };
+      const down = (event: PointerEvent): void => {
+        if (pointer !== null) return;
+        event.preventDefault();
+        pointer = event.pointerId;
+        stick.setPointerCapture(pointer);
+        move(event);
+      };
+      const release = (event: PointerEvent): void => {
+        if (pointer !== event.pointerId) return;
+        pointer = null;
+        this.mobilePitch = this.mobileRoll = 0;
+        stick.style.setProperty('--stick-x', '0%');
+        stick.style.setProperty('--stick-y', '0%');
+      };
+      stick.addEventListener('pointerdown', down);
+      stick.addEventListener('pointermove', move);
+      stick.addEventListener('pointerup', release);
+      stick.addEventListener('pointercancel', release);
+      stick.addEventListener('lostpointercapture', release);
+      this.cleanups.push(() => {
+        stick.removeEventListener('pointerdown', down);
+        stick.removeEventListener('pointermove', move);
+        stick.removeEventListener('pointerup', release);
+        stick.removeEventListener('pointercancel', release);
+        stick.removeEventListener('lostpointercapture', release);
+      });
+    }
     const bindHold = (selector: string, setter: (value: number) => void, value: number): void => {
       this.container.querySelectorAll<HTMLElement>(selector).forEach((button) => {
         const press = (event: PointerEvent): void => {

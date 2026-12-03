@@ -444,13 +444,7 @@ class OpenSkyApp {
             <label for="mobile-throttle">THR</label>
             <input id="mobile-throttle" type="range" min="0" max="1" step="0.01" value="0" orient="vertical" />
           </div>
-          <div class="touch-yoke">
-            <button data-control="pitch-up" aria-label="Pitch up">↑</button>
-            <button data-control="roll-left" aria-label="Roll left">←</button>
-            <span>✦</span>
-            <button data-control="roll-right" aria-label="Roll right">→</button>
-            <button data-control="pitch-down" aria-label="Pitch down">↓</button>
-          </div>
+          <div class="touch-yoke analog-stick" aria-label="Analog pitch and roll control"><i></i><b></b><span class="stick-knob"></span></div>
           <div class="rudder-controls">
             <button data-control="yaw-left" aria-label="Rudder left">L</button>
             <button data-control="yaw-right" aria-label="Rudder right">R</button>

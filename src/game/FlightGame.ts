@@ -35,6 +35,7 @@ export class FlightGame {
   private readonly cameraPosition = new THREE.Vector3();
   private raf = 0;
   private lastTime = 0;
+  private simulationTime = 0;
   private paused = false;
   private cameraIndex = 0;
   private hudAccumulator = 0;
@@ -133,13 +134,14 @@ export class FlightGame {
   }
 
   private animate = (time: number): void => {
-    const dt = Math.min((time - this.lastTime) / 1000 || 0, 0.04);
+    const dt = Math.min(Math.max(0, (time - (this.lastTime || time)) / 1000), 0.08);
     this.lastTime = time;
     if (!this.paused) {
       const controls = this.input.update(this.physics.throttle);
       const wasOnGround = this.physics.onGround;
       const verticalSpeedBeforeUpdate = this.physics.velocity.y;
       this.physics.update(dt, controls);
+      this.simulationTime += dt;
       this.flightElapsed += dt;
       if (!wasOnGround && this.physics.onGround) {
         this.touchdownSpeed = this.physics.velocity.length();
@@ -148,9 +150,9 @@ export class FlightGame {
       this.syncModel();
       animateAircraftParts(this.model, dt * (9 + this.physics.throttle * 64));
       this.world.destinationBeacon.rotation.y += dt * 0.28;
-      this.world.destinationBeacon.position.y = Math.sin(time * 0.0015) * 7;
-      this.world.cloudLayer.position.x = Math.sin(time * 0.00004) * 90;
-      this.world.updateAmbientTraffic(time * 0.001);
+      this.world.destinationBeacon.position.y = Math.sin(this.simulationTime * 1.5) * 7;
+      this.world.cloudLayer.position.x = Math.sin(this.simulationTime * 0.04) * 90;
+      this.world.updateAmbientTraffic(this.simulationTime);
       this.world.updateLighting(this.physics.position);
       this.updateCamera(dt);
       this.audio.update(this.physics.throttle, this.physics.velocity.length());
@@ -186,7 +188,8 @@ export class FlightGame {
     const mode = this.cameraModes[this.cameraIndex];
     const smoothing = dt >= 1 ? 1 : 1 - Math.pow(0.0008, dt);
     if (mode === 'CHASE') {
-      this.cameraPosition.set(0, 5.2, 17.5).applyQuaternion(this.physics.orientation).add(this.physics.position);
+      const heading = THREE.MathUtils.degToRad(-this.physics.getTelemetry().heading);
+      this.cameraPosition.set(0, 5.3, 19).applyAxisAngle(new THREE.Vector3(0, 1, 0), heading).add(this.physics.position);
       this.cameraTarget.set(0, 1.15, -9).applyQuaternion(this.physics.orientation).add(this.physics.position);
       this.camera.fov = 58 + Math.min(8, this.physics.velocity.length() * 0.055);
     } else if (mode === 'COCKPIT') {
@@ -202,8 +205,10 @@ export class FlightGame {
     this.camera.near = mode === 'COCKPIT' ? 0.08 : 0.35;
     this.model.visible = mode !== 'COCKPIT';
     this.options.container.classList.toggle('is-cockpit-view', mode === 'COCKPIT');
-    this.camera.position.lerp(this.cameraPosition, smoothing);
-    if (dt >= 1) this.cameraLookAt.copy(this.cameraTarget);
+    this.camera.up.set(0, 1, 0);
+    if (mode === 'COCKPIT') this.camera.up.applyQuaternion(this.physics.orientation);
+    this.camera.position.lerp(this.cameraPosition, mode === 'COCKPIT' ? 1 : smoothing);
+    if (dt >= 1 || mode === 'COCKPIT') this.cameraLookAt.copy(this.cameraTarget);
     else this.cameraLookAt.lerp(this.cameraTarget, smoothing);
     this.camera.lookAt(this.cameraLookAt);
     this.camera.updateProjectionMatrix();

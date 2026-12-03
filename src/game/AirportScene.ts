@@ -37,7 +37,9 @@ export function buildAirport(
   scene.fog = new THREE.FogExp2(0xa9c4c9, 0.000087);
   createSky(scene);
 
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(20000, 20000), standardMaterial(0x5f7d51, 0.96));
+  const groundMaterial = standardMaterial(0x779062, 0.96);
+  groundMaterial.map = createSurfaceTexture(false, 1000);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(20000, 20000), groundMaterial);
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
   scene.add(ground);
@@ -80,6 +82,27 @@ export function buildAirport(
     sun.target.position.copy(lightingAnchor);
   };
   return { destinationBeacon, cloudLayer, updateAmbientTraffic, updateLighting };
+}
+
+function createSurfaceTexture(asphalt: boolean, repeat: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = asphalt ? '#b6b9ba' : '#b0bba0';
+  ctx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 9500; i++) {
+    const x = seededUnit(i * 13 + 1) * 256;
+    const y = seededUnit(i * 17 + 2) * 256;
+    const shade = Math.floor(90 + seededUnit(i * 23 + 3) * 150);
+    ctx.fillStyle = 'rgba(' + shade + ',' + shade + ',' + shade + ',0.19)';
+    ctx.fillRect(x, y, asphalt ? 1.4 : 2.8, asphalt ? 1.4 : 3.4);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(repeat, repeat);
+  texture.anisotropy = 4;
+  return texture;
 }
 
 function createSky(scene: THREE.Scene): void {
@@ -162,7 +185,10 @@ function createRunway(parent: THREE.Group, airport: AirportDefinition, isOrigin:
   runwayBed.receiveShadow = true;
   parent.add(runwayBed);
 
-  const runway = new THREE.Mesh(new THREE.PlaneGeometry(68, 1700), surfaceOverlayMaterial(0x242a2e, 0.9));
+  const runwayMaterial = surfaceOverlayMaterial(0x454a4d, 0.9);
+  runwayMaterial.map = createSurfaceTexture(true, 8);
+  runwayMaterial.map.repeat.set(12, 220);
+  const runway = new THREE.Mesh(new THREE.PlaneGeometry(68, 1700), runwayMaterial);
   runway.rotation.x = -Math.PI / 2;
   runway.position.y = 0.035;
   runway.receiveShadow = true;
@@ -722,7 +748,36 @@ function createTerrainPatches(scene: THREE.Scene, origin: AirportDefinition, des
     patch.rotation.x = -Math.PI / 2;
     patch.rotation.z = (index % 5) * 0.13;
     patch.position.set(midpointX - 3600 + ((index * 641) % 7200), 0.012, midpointZ - 3300 + ((index * 883) % 6600));
+    patch.receiveShadow = true;
     scene.add(patch);
+  }
+
+  // Roads connect the terminal districts to the surrounding landscape.
+  for (const airport of [origin, destination]) {
+    const roads = new THREE.Group();
+    roads.position.set(airport.x, 0, airport.z);
+    roads.rotation.y = -THREE.MathUtils.degToRad(airport.heading);
+    const roadMaterial = surfaceOverlayMaterial(0x55595a, 0.96);
+    const lineMaterial = decalMaterial(0xe4d6a8, 0.65);
+    const marks = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.22, 16), lineMaterial, 180);
+    const dummy = new THREE.Object3D();
+    dummy.rotation.x = -Math.PI / 2;
+    let markIndex = 0;
+    for (const x of [-560, 560, -815, 815]) {
+      const road = new THREE.Mesh(new THREE.PlaneGeometry(12, 2200), roadMaterial);
+      road.rotation.x = -Math.PI / 2;
+      road.position.set(x, 0.023, 0);
+      road.receiveShadow = true;
+      roads.add(road);
+      for (let z = -1000; z <= 1000; z += 45) {
+        dummy.position.set(x, 0.031, z);
+        dummy.updateMatrix();
+        marks.setMatrixAt(markIndex++, dummy.matrix);
+      }
+    }
+    marks.count = markIndex;
+    roads.add(marks);
+    scene.add(roads);
   }
 
   if (origin.climate === 'coast' || destination.climate === 'coast') {
@@ -753,8 +808,8 @@ function createLandscape(scene: THREE.Scene, origin: AirportDefinition, destinat
       const index = paletteIndex + instance * mountainColors.length;
       const angle = (index / (count * mountainColors.length)) * Math.PI * 2 + seededUnit(index * 5 + 2) * 0.09;
       const distance = 5900 + seededUnit(index * 7 + 8) * 1700;
-      const radius = 250 + seededUnit(index * 11 + 3) * 310;
-      const height = 300 + seededUnit(index * 13 + 4) * 650;
+      const radius = 480 + seededUnit(index * 11 + 3) * 650;
+      const height = 380 + seededUnit(index * 13 + 4) * 850;
       mountainDummy.position.set(midpointX + Math.cos(angle) * distance, -18, midpointZ + Math.sin(angle) * distance);
       mountainDummy.rotation.set(0, seededUnit(index * 17 + 9) * Math.PI * 2, 0);
       mountainDummy.scale.set(radius, height, radius * (0.68 + seededUnit(index * 19 + 1) * 0.48));

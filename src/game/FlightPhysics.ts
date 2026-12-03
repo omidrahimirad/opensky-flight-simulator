@@ -27,6 +27,7 @@ export class FlightPhysics {
   private pitch = 0;
   private roll = 0;
   private lastVerticalAcceleration = 0;
+  private rates = new THREE.Vector3();
 
   constructor(
     readonly definition: AircraftDefinition,
@@ -51,10 +52,17 @@ export class FlightPhysics {
     this.stall = false;
     this.pitch = 0;
     this.roll = 0;
+    this.rates.set(0, 0, 0);
+    this.lastVerticalAcceleration = 0;
   }
 
   update(dt: number, controls: ControlState): void {
-    const step = Math.min(dt, 0.033);
+    const steps = Math.max(1, Math.ceil(dt / (1 / 120)));
+    const step = dt / steps;
+    for (let i = 0; i < steps; i++) this.integrate(step, controls);
+  }
+
+  private integrate(step: number, controls: ControlState): void {
     this.throttle = THREE.MathUtils.clamp(this.throttle + controls.throttleDelta * step * 0.34, 0, 1);
 
     if (this.onGround) {
@@ -87,7 +95,8 @@ export class FlightPhysics {
     forward.normalize();
     const speed = Math.max(0, this.velocity.dot(forward));
     const steeringAuthority = THREE.MathUtils.clamp(0.32 + speed / 35, 0.32, 1);
-    this.yaw -= controls.yaw * 0.62 * this.sensitivity * steeringAuthority * dt;
+    const steering = THREE.MathUtils.clamp(controls.yaw + controls.roll * 0.65, -1, 1);
+    this.yaw -= steering * 0.55 * this.sensitivity * steeringAuthority * Math.min(1, speed / 4) * dt;
 
     if (speed > this.definition.rotateSpeed * 0.72) {
       this.pitch = THREE.MathUtils.clamp(
@@ -121,35 +130,39 @@ export class FlightPhysics {
   private updateAir(dt: number, controls: ControlState): void {
     const speed = this.velocity.length();
     const authority = THREE.MathUtils.clamp(speed / this.definition.stallSpeed, 0.18, 1.2);
-    const pitchRate = controls.pitch * 0.62 * this.sensitivity * authority;
-    const rollRate = -controls.roll * 0.92 * this.sensitivity * authority;
-    const yawRate = -controls.yaw * 0.32 * this.sensitivity * authority;
+    const pitchRate = controls.pitch * 0.48 * this.sensitivity * authority - this.pitch * (Math.abs(controls.pitch) < 0.05 ? 0.55 : 0.12);
+    const rollRate = -controls.roll * 0.85 * this.sensitivity * authority - this.roll * (Math.abs(controls.roll) < 0.05 ? 0.85 : 0.12);
+    const yawRate = -controls.yaw * 0.24 * this.sensitivity * authority;
+    this.rates.lerp(new THREE.Vector3(pitchRate, yawRate, rollRate), 1 - Math.exp(-dt * 5));
 
     const rotationDelta = new THREE.Quaternion().setFromEuler(
-      new THREE.Euler(pitchRate * dt, yawRate * dt, rollRate * dt, 'XYZ'),
+      new THREE.Euler(this.rates.x * dt, this.rates.y * dt, this.rates.z * dt, 'XYZ'),
     );
     this.orientation.multiply(rotationDelta).normalize();
 
     const forward = FORWARD.clone().applyQuaternion(this.orientation).normalize();
     const aircraftUp = UP.clone().applyQuaternion(this.orientation).normalize();
-    const thrust = forward.multiplyScalar(this.definition.maxThrust * this.throttle);
+    const thrust = forward.clone().multiplyScalar(this.definition.maxThrust * this.throttle);
     const gravity = new THREE.Vector3(0, -this.definition.mass * 9.81, 0);
 
     const localVelocity = this.velocity.clone().applyQuaternion(this.orientation.clone().invert());
     const angleOfAttack = Math.atan2(-localVelocity.y, Math.max(0.1, -localVelocity.z));
-    const liftCoefficient = THREE.MathUtils.clamp(0.24 + angleOfAttack * 4.2, -0.65, 1.42);
+    const separation = 1 - 0.75 * THREE.MathUtils.smoothstep(Math.abs(angleOfAttack), 0.25, 0.55);
+    const liftCoefficient = THREE.MathUtils.clamp(0.24 + angleOfAttack * 4.2, -0.65, 1.42) * separation;
     const stallFactor = THREE.MathUtils.smoothstep(speed, this.definition.stallSpeed * 0.58, this.definition.stallSpeed);
-    this.stall = speed < this.definition.stallSpeed * 0.92 && this.position.y > 4;
+    this.stall = (speed < this.definition.stallSpeed * 0.92 || Math.abs(angleOfAttack) > 0.32) && this.position.y > 4;
     const dynamicPressure = 0.5 * AIR_DENSITY * speed * speed;
     const liftMagnitude = dynamicPressure * this.definition.wingArea * liftCoefficient * stallFactor;
 
     const velocityDirection = speed > 0.1 ? this.velocity.clone().normalize() : forward.clone();
     const liftDirection = aircraftUp.addScaledVector(velocityDirection, -aircraftUp.dot(velocityDirection)).normalize();
     const lift = liftDirection.multiplyScalar(liftMagnitude);
-    const dragCoefficient = this.definition.drag * (0.034 + Math.abs(angleOfAttack) * 0.12);
+    const dragCoefficient = this.definition.drag * (0.065 + Math.abs(angleOfAttack) * 0.2) + 0.025 * liftCoefficient ** 2 + (controls.brake ? 0.08 : 0);
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.orientation);
+    const sideForce = right.multiplyScalar(-localVelocity.x * this.definition.mass * 0.7);
     const drag = velocityDirection.multiplyScalar(-dynamicPressure * this.definition.wingArea * dragCoefficient);
 
-    const totalForce = thrust.add(gravity).add(lift).add(drag);
+    const totalForce = thrust.add(gravity).add(lift).add(drag).add(sideForce);
     const acceleration = totalForce.multiplyScalar(1 / this.definition.mass);
     this.lastVerticalAcceleration = acceleration.y;
     this.velocity.addScaledVector(acceleration, dt);

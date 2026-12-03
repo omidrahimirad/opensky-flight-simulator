@@ -18,6 +18,8 @@ export class HangarScene {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.15;
     this.scene.background = new THREE.Color(0x07131d);
     this.scene.fog = new THREE.Fog(0x07131d, 30, 95);
 
@@ -118,7 +120,8 @@ export class HangarScene {
       animateAircraftParts(this.aircraft, dt * 12);
       const targetRotation = this.displayMode === 'selection' ? -0.25 + Math.sin(time * 0.00035) * 0.25 : -0.62;
       this.aircraft.rotation.y += (targetRotation - this.aircraft.rotation.y) * Math.min(1, dt * 2.4);
-      this.aircraft.position.y = 1.65 + Math.sin(time * 0.0012) * (this.displayMode === 'selection' ? 0.05 : 0);
+      const definition = this.aircraft.userData.definition as AircraftDefinition;
+      this.aircraft.position.y = definition.gearHeight * definition.scale;
     }
 
     const targetPosition =
