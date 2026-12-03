@@ -260,12 +260,12 @@ function createRunway(parent: THREE.Group, airport: AirportDefinition, isOrigin:
   createRunwayNumber(parent, '18', -690, false);
   createRunwayNumber(parent, '36', 690, true);
 
-  const edgeLightGeometry = new THREE.BoxGeometry(0.3, 0.18, 0.3);
-  const edgeLightMaterial = new THREE.MeshBasicMaterial({ color: 0xdaf5ff });
+  const edgeLightGeometry = new THREE.SphereGeometry(0.25, 8, 6);
+  const edgeLightMaterial = new THREE.MeshBasicMaterial({ color: 0xfff5dc, toneMapped: false });
   const edgePositions: THREE.Vector3[] = [];
-  for (let z = -825; z <= 825; z += 34) {
+  for (let z = -825; z <= 825; z += 25) {
     [-36.7, 36.7].forEach((x) => {
-      edgePositions.push(new THREE.Vector3(x, 0.16, z));
+      edgePositions.push(new THREE.Vector3(x, 0.38, z));
     });
   }
   const edgeLights = new THREE.InstancedMesh(edgeLightGeometry, edgeLightMaterial, edgePositions.length);
@@ -276,6 +276,9 @@ function createRunway(parent: THREE.Group, airport: AirportDefinition, isOrigin:
     edgeLights.setMatrixAt(index, lightDummy.matrix);
   });
   parent.add(edgeLights);
+  addRunwayGlow(parent, edgePositions, edgePositions.map(p => Math.abs(p.z) > 620 ? 0xffc36b : 0xfff6dd));
+  const linePositions = Array.from({ length: 55 }, (_, i) => new THREE.Vector3(0, 0.11, -810 + i * 30));
+  addRunwayGlow(parent, linePositions, linePositions.map(p => Math.abs(p.z) > 660 ? 0xff5450 : 0xffffff), 0.65);
 
   const thresholdGreen = new THREE.MeshBasicMaterial({ color: 0x53ffab });
   const runwayRed = new THREE.MeshBasicMaterial({ color: 0xff554f });
@@ -290,6 +293,8 @@ function createRunway(parent: THREE.Group, airport: AirportDefinition, isOrigin:
     redLights.setMatrixAt(index, lightDummy.matrix);
   }
   parent.add(greenLights, redLights);
+  const endPositions = Array.from({ length: 22 }, (_, i) => new THREE.Vector3(-30 + (i % 11) * 6, 0.34, i < 11 ? 831 : -831));
+  addRunwayGlow(parent, endPositions, endPositions.map(p => p.z > 0 ? 0x39ff9f : 0xff4848));
   createApproachLights(parent);
   createPapiLights(parent);
   createWindsock(parent, airport.accent);
@@ -312,6 +317,38 @@ function createRunway(parent: THREE.Group, airport: AirportDefinition, isOrigin:
   const sign = new THREE.Mesh(new THREE.PlaneGeometry(38, 9.5), new THREE.MeshBasicMaterial({ map: signTexture }));
   sign.position.set(-58, 5, 430);
   parent.add(sign);
+}
+
+function addRunwayGlow(parent: THREE.Group, positions: THREE.Vector3[], colors: number[], size = 1): void {
+  const geometry = new THREE.BufferGeometry().setFromPoints(positions);
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors.flatMap(c => new THREE.Color(c).toArray()), 3));
+  const material = new THREE.ShaderMaterial({
+    uniforms: { size: { value: size * Math.min(2, window.devicePixelRatio || 1) } },
+    vertexColors: true,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    vertexShader: `
+      uniform float size;
+      varying vec3 lampColor;
+      void main() {
+        lampColor = color;
+        vec4 view = modelViewMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * view;
+        gl_PointSize = size * clamp(1500.0 / max(1.0, -view.z), 6.0, 26.0);
+      }
+    `,
+    fragmentShader: `
+      varying vec3 lampColor;
+      void main() {
+        float d = length(gl_PointCoord - vec2(0.5)) * 2.0;
+        float halo = exp(-d*d*7.0) * 0.36;
+        float core = 1.0 - smoothstep(0.10, 0.32, d);
+        gl_FragColor = vec4(mix(lampColor, vec3(1.0), core * 0.6), (halo + core) * (1.0 - smoothstep(0.8, 1.0, d)));
+      }
+    `,
+  });
+  parent.add(new THREE.Points(geometry, material));
 }
 
 function createRunwayNumber(parent: THREE.Group, label: string, z: number, reverse: boolean): void {
@@ -382,6 +419,7 @@ function createApproachLights(parent: THREE.Group): void {
     redInstances.setMatrixAt(index, dummy.matrix);
   });
   parent.add(poleInstances, whiteInstances, redInstances);
+  addRunwayGlow(parent, positionRecords.map(p => new THREE.Vector3(p.x, 0.9, p.z)), positionRecords.map(p => p.red ? 0xff4848 : 0xfff1c8), 1.15);
 }
 
 function createPapiLights(parent: THREE.Group): void {

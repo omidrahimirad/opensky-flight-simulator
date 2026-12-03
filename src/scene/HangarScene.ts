@@ -42,7 +42,7 @@ export class HangarScene {
     }
     this.aircraft = createAircraft(definition);
     this.aircraft.position.set(3.5, 1.65, 0);
-    this.aircraft.rotation.y = -0.62;
+    this.aircraft.rotation.y = -2.25;
     this.scene.add(this.aircraft);
   }
 
@@ -118,16 +118,18 @@ export class HangarScene {
     this.lastTime = time;
     if (this.aircraft) {
       animateAircraftParts(this.aircraft, dt * 12);
-      const targetRotation = this.displayMode === 'selection' ? -0.25 + Math.sin(time * 0.00035) * 0.25 : -0.62;
+      const targetRotation = this.displayMode === 'selection' ? -2.15 + Math.sin(time * 0.00035) * 0.32 : -2.35;
       this.aircraft.rotation.y += (targetRotation - this.aircraft.rotation.y) * Math.min(1, dt * 2.4);
       const definition = this.aircraft.userData.definition as AircraftDefinition;
       this.aircraft.position.y = definition.gearHeight * definition.scale;
     }
 
-    const targetPosition =
-      this.displayMode === 'selection' ? new THREE.Vector3(0, 7.1, 22) : new THREE.Vector3(-2.5, 6.2, 24);
+    const portrait = this.camera.aspect < 0.8;
+    const targetPosition = portrait
+      ? new THREE.Vector3(-1, 6.4, 23 / Math.max(0.45, this.camera.aspect))
+      : this.displayMode === 'selection' ? new THREE.Vector3(0, 7.1, 22) : new THREE.Vector3(-2.5, 6.2, 24);
     this.camera.position.lerp(targetPosition, Math.min(1, dt * 2.2));
-    this.camera.lookAt(this.displayMode === 'selection' ? 1.5 : 2.5, 2.1, 0);
+    this.camera.lookAt(portrait ? 3.5 : this.displayMode === 'selection' ? 1.5 : 2.5, 2.1, 0);
     this.renderer.render(this.scene, this.camera);
     this.raf = requestAnimationFrame(this.animate);
   };

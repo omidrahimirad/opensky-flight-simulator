@@ -54,34 +54,56 @@ function mesh(
 function createWingGeometry(halfSpan: number, rootChord: number, tipChord: number, sweep: number, thickness: number): THREE.BufferGeometry {
   const positions: number[] = [];
   const indices: number[] = [];
-  const rootLeading = -rootChord / 2;
-  const rootTrailing = rootChord / 2;
-  const tipLeading = sweep - tipChord / 2;
-  const tipTrailing = sweep + tipChord / 2;
-
-  [-1, 1].forEach((side) => {
-    const offset = positions.length / 3;
-    const tipX = side * halfSpan;
-    positions.push(
-      0, thickness / 2, rootLeading,
-      0, thickness / 2, rootTrailing,
-      tipX, thickness / 2, tipTrailing,
-      tipX, thickness / 2, tipLeading,
-      0, -thickness / 2, rootLeading,
-      0, -thickness / 2, rootTrailing,
-      tipX, -thickness / 2, tipTrailing,
-      tipX, -thickness / 2, tipLeading,
-    );
-    const top = side > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2];
-    const bottom = side > 0 ? [4, 6, 5, 4, 7, 6] : [4, 5, 6, 4, 6, 7];
-    const edges = [0, 4, 5, 0, 5, 1, 1, 5, 6, 1, 6, 2, 2, 6, 7, 2, 7, 3, 3, 7, 4, 3, 4, 0];
-    [...top, ...bottom, ...edges].forEach((index) => indices.push(offset + index));
-  });
+  const sections = 20, profile = 40;
+  for (let i = 0; i <= sections; i++) {
+    const signed = i / sections * 2 - 1;
+    const t = Math.abs(signed);
+    const chord = THREE.MathUtils.lerp(rootChord, tipChord, t) * (t > 0.95 ? THREE.MathUtils.lerp(1, 0.12, (t - 0.95) / 0.05) : 1);
+    for (let j = 0; j < profile; j++) {
+      const angle = j / profile * Math.PI * 2;
+      const u = (1 - Math.cos(angle)) / 2;
+      const foil = 5 * (0.2969 * Math.sqrt(u) - 0.126 * u - 0.3516 * u*u + 0.2843 * u**3 - 0.1036 * u**4);
+      positions.push(signed * halfSpan, t * halfSpan * 0.035 + Math.sign(Math.sin(angle)) * foil * thickness * 1.65 * (1 - t * 0.65), sweep * t + (u - 0.5) * chord);
+    }
+  }
+  for (let i = 0; i < sections; i++) for (let j = 0; j < profile; j++) {
+    const a = i * profile + j, b = i * profile + (j + 1) % profile;
+    indices.push(a, b, a + profile, b, b + profile, a + profile);
+  }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
   return geometry;
+}
+
+// Continuous loft: nose, pressure cabin and tapered tail are one smooth shell.
+function fuselageProfile(t: number): number {
+  if (t < 0.18) return Math.sqrt(Math.max(0.0001, 1 - ((t - 0.18) / 0.18) ** 2));
+  if (t < 0.68) return 1;
+  return Math.max(0.012, Math.cos((t - 0.68) / 0.32 * Math.PI / 2));
+}
+
+function fuselagePoint(length: number, radius: number, t: number, angle: number, offset = 0): THREE.Vector3 {
+  const r = radius * fuselageProfile(t) + offset;
+  return new THREE.Vector3(Math.sin(angle) * r, Math.cos(angle) * r * 0.91 + Math.max(0, t - 0.68) * radius * 0.55, (t - 0.5) * (length + radius * 2));
+}
+
+function shellPatch(length: number, radius: number, t0: number, t1: number, a0: number, a1: number, offset: number, rows = 24, cols = 16): THREE.BufferGeometry {
+  const vertices: number[] = [], indices: number[] = [];
+  for (let i = 0; i <= rows; i++) for (let j = 0; j <= cols; j++) {
+    const p = fuselagePoint(length, radius, THREE.MathUtils.lerp(t0, t1, i / rows), THREE.MathUtils.lerp(a0, a1, j / cols), offset);
+    vertices.push(p.x, p.y, p.z);
+  }
+  for (let i = 0; i < rows; i++) for (let j = 0; j < cols; j++) {
+    const a = i * (cols + 1) + j, b = a + cols + 1;
+    indices.push(a, b, a + 1, a + 1, b, b + 1);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
 }
 
 function createFinGeometry(height: number, rootChord: number, tipChord: number, sweep: number, thickness: number): THREE.BufferGeometry {
@@ -121,77 +143,31 @@ function createRudderGeometry(
 }
 
 function addFuselage(group: THREE.Group, accent: THREE.Material, length: number, radius: number, windowCount: number): void {
-  const body = mesh(
-    new THREE.CylinderGeometry(radius * 0.56, radius, length, 40, 6),
-    pearl,
-    [0, 0, 0],
-    [Math.PI / 2, 0, 0],
-  );
-  const belly = mesh(new THREE.CylinderGeometry(radius * 0.48, radius * 0.64, length * 0.7, 16, 1), underside, [0, -0.2, -0.15], [
-    Math.PI / 2,
-    0,
-    0,
-  ]);
-  const nose = mesh(new THREE.SphereGeometry(radius, 32, 20), pearl, [0, 0.02, -length / 2 - radius * 0.42]);
-  nose.scale.set(1, 0.9, 1.55);
-  const noseAccent = mesh(new THREE.SphereGeometry(radius * 0.73, 14, 8), accent, [0, -radius * 0.24, -length / 2 - radius * 0.82]);
-  noseAccent.scale.set(1, 0.58, 1.08);
-  const tailCone = mesh(new THREE.ConeGeometry(radius * 0.57, length * 0.18, 16), pearl, [0, 0.06, length / 2 + length * 0.09], [
-    Math.PI / 2,
-    0,
-    0,
-  ]);
-
-  const canopy = mesh(new THREE.SphereGeometry(radius * 0.84, 14, 8), glass, [0, radius * 0.41, -length / 2 - radius * 0.2]);
-  canopy.scale.set(0.92, 0.5, 1.22);
-  const windshieldFrame = mesh(
-    new THREE.BoxGeometry(0.055, radius * 0.62, radius * 1.1),
-    pearl,
-    [0, radius * 0.42, -length / 2 - radius * 0.31],
-    [-0.2, 0, 0],
-  );
-
-  group.add(body, belly, nose, noseAccent, tailCone, canopy, windshieldFrame);
-  [-0.2, 0.15, 0.34].forEach((offset) => {
-    const seam = mesh(new THREE.TorusGeometry(radius * 1.006, 0.012, 5, 24), panelLine, [0, 0, length * offset]);
-    seam.castShadow = false;
-    group.add(seam);
-  });
-  addLivery(group, accent, length, radius);
-  addWindows(group, windowCount, length, radius);
-}
-
-function addLivery(group: THREE.Group, accent: THREE.Material, length: number, radius: number): void {
+  const patch = (mat: THREE.Material, t0: number, t1: number, a0: number, a1: number, offset = 0.012, rows = 24, cols = 16) => {
+    const item = mesh(shellPatch(length, radius, t0, t1, a0, a1, offset, rows, cols), mat);
+    item.castShadow = offset === 0;
+    group.add(item);
+  };
+  patch(pearl, 0, 1, -Math.PI, Math.PI, 0, 72, 80);
+  patch(underside, 0.015, 0.99, 1.92, 4.36, 0.009, 60, 30);
+  patch(accent, 0.025, 0.96, 1.72, 4.56, 0.018, 64, 32);
   for (const side of [-1, 1]) {
-    const mainStripe = mesh(
-      new THREE.BoxGeometry(0.035, 0.18, length * 0.73),
-      accent,
-      [side * radius * 0.95, -0.08, length * 0.02],
-      [0.025, 0, side * 0.025],
-    );
-    const darkStripe = mesh(
-      new THREE.BoxGeometry(0.038, 0.065, length * 0.67),
-      dark,
-      [side * radius * 0.965, -0.29, length * 0.08],
-    );
-    group.add(mainStripe, darkStripe);
-  }
-}
-
-function addWindows(group: THREE.Group, count: number, length: number, radius: number): void {
-  const spacing = count > 5 ? 0.82 : 0.76;
-  const startZ = -length * 0.3;
-  const windowGeometry = new THREE.BoxGeometry(0.035, count > 5 ? 0.31 : 0.34, count > 5 ? 0.38 : 0.42);
-  for (const side of [-1, 1]) {
-    for (let index = 0; index < count; index += 1) {
-      const windowMesh = mesh(windowGeometry, glass, [side * radius * 0.99, 0.28, startZ + index * spacing]);
-      windowMesh.rotation.z = side * -0.04;
-      group.add(windowMesh);
+    const a = side * 1.62;
+    patch(dark, 0.12, 0.91, a - 0.028, a + 0.028, 0.023, 50, 3);
+    // Separate curved windshield panes, with the white shell forming the frame.
+    patch(glass, 0.09, 0.205, side < 0 ? -0.70 : 0.035, side < 0 ? -0.035 : 0.70, 0.019, 14, 12);
+    patch(glass, 0.205, 0.28, side < 0 ? -1.22 : 0.76, side < 0 ? -0.76 : 1.22, 0.019, 10, 10);
+    for (let i = 0; i < windowCount; i++) {
+      const t = 0.33 + i * (0.33 / Math.max(1, windowCount - 1));
+      const width = windowCount <= 3 ? 0.027 : 0.013;
+      const angle = side * 1.20;
+      patch(panelLine, t - width - 0.003, t + width + 0.003, angle - 0.19, angle + 0.19, 0.019, 5, 8);
+      patch(glass, t - width, t + width, angle - 0.145, angle + 0.145, 0.025, 5, 8);
     }
+    const doorAngle = side * 1.46;
+    patch(panelLine, 0.69, 0.745, doorAngle - 0.49, doorAngle + 0.49, 0.017, 8, 12);
+    patch(pearl, 0.692, 0.743, doorAngle - 0.46, doorAngle + 0.46, 0.024, 8, 12);
   }
-  const door = mesh(new THREE.BoxGeometry(0.038, 0.95, 0.62), dark, [radius * 0.995, -0.03, length * 0.27]);
-  const doorInset = mesh(new THREE.BoxGeometry(0.041, 0.77, 0.5), pearl, [radius * 1.006, -0.03, length * 0.27]);
-  group.add(door, doorInset);
 }
 
 function addTail(group: THREE.Group, accent: THREE.Material, z: number, size: number): void {
@@ -227,9 +203,10 @@ function addTail(group: THREE.Group, accent: THREE.Material, z: number, size: nu
 
 function addWingDetails(group: THREE.Group, accent: THREE.Material, halfSpan: number, z: number): void {
   for (const side of [-1, 1]) {
-    const tip = mesh(new THREE.BoxGeometry(0.34, 0.16, 0.86), accent, [side * (halfSpan - 0.16), 0.07, z + 0.35]);
-    const flap = mesh(new THREE.BoxGeometry(halfSpan * 0.36, 0.045, 0.34), dark, [side * halfSpan * 0.42, -0.11, z + 0.65]);
-    group.add(tip, flap);
+    const fairing = mesh(new THREE.SphereGeometry(1, 16, 10), underside, [side * halfSpan * 0.4, -0.11, z + 0.55]);
+    fairing.scale.set(0.12, 0.12, 0.45);
+    const winglet = mesh(createFinGeometry(halfSpan * 0.055, 0.30, 0.12, 0.15, 0.045), accent, [side * halfSpan * 0.97, halfSpan * 0.035, z + 0.38]);
+    group.add(fairing, winglet);
   }
 }
 
@@ -263,32 +240,36 @@ function addPropeller(group: THREE.Group, position: [number, number, number], ra
 function addTurbopropEngine(group: THREE.Group, x: number, y: number, z: number, scale: number, accent: THREE.Material): void {
   const pylon = mesh(new THREE.BoxGeometry(0.62 * scale, 0.38 * scale, 1.1 * scale), underside, [x, y + 0.38 * scale, z + 0.18 * scale]);
   const nacelle = mesh(
-    new THREE.CylinderGeometry(0.38 * scale, 0.58 * scale, 2.15 * scale, 16, 2),
+    new THREE.CylinderGeometry(0.38 * scale, 0.58 * scale, 2.15 * scale, 32, 4),
     pearl,
     [x, y, z],
     [Math.PI / 2, 0, 0],
   );
   const cowling = mesh(new THREE.TorusGeometry(0.55 * scale, 0.09 * scale, 8, 18), dark, [x, y, z - 1.08 * scale]);
-  const intake = mesh(new THREE.CircleGeometry(0.46 * scale, 18), dark, [x, y, z - 1.1 * scale]);
+  const intake = mesh(new THREE.CircleGeometry(0.46 * scale, 32), dark, [x, y, z - 1.1 * scale], [0, Math.PI, 0]);
   group.add(pylon, nacelle, cowling, intake);
   addPropeller(group, [x, y, z - 1.32 * scale], 1.25 * scale, accent);
 }
 
 function addJetEngine(group: THREE.Group, x: number, y: number, z: number, scale: number): void {
   const engine = mesh(
-    new THREE.CylinderGeometry(0.34 * scale, 0.48 * scale, 2.25 * scale, 18, 2),
+    new THREE.CylinderGeometry(0.34 * scale, 0.48 * scale, 2.25 * scale, 40, 4, true),
     pearl,
     [x, y, z],
     [Math.PI / 2, 0, 0],
   );
   const intake = mesh(new THREE.TorusGeometry(0.46 * scale, 0.075 * scale, 8, 20), metal, [x, y, z - 1.12 * scale]);
-  const fan = mesh(new THREE.CircleGeometry(0.38 * scale, 16), dark, [x, y, z - 1.14 * scale]);
+  const fan = mesh(new THREE.CircleGeometry(0.38 * scale, 32), dark, [x, y, z - 0.94 * scale], [0, Math.PI, 0]);
   const exhaust = mesh(new THREE.CylinderGeometry(0.28 * scale, 0.34 * scale, 0.34 * scale, 14), dark, [x, y, z + 1.18 * scale], [
     Math.PI / 2,
     0,
     0,
   ]);
   group.add(engine, intake, fan, exhaust);
+  for (let i = 0; i < 12; i++) {
+    const angle = i * Math.PI / 6;
+    group.add(mesh(new THREE.BoxGeometry(0.055 * scale, 0.30 * scale, 0.025), metal, [x + Math.sin(angle) * 0.19 * scale, y + Math.cos(angle) * 0.19 * scale, z - 0.97 * scale], [0, 0, -angle + 0.25]));
+  }
 }
 
 interface GearPosition {
@@ -299,16 +280,19 @@ interface GearPosition {
 }
 
 function addGear(group: THREE.Group, definition: AircraftDefinition, positions: GearPosition[], wheelRadius = 0.27): void {
-  const wheelGeometry = new THREE.CylinderGeometry(wheelRadius, wheelRadius, 0.18, 12);
-  positions.forEach(({ x, y, z, double }) => {
+  const wheelGeometry = new THREE.TorusGeometry(wheelRadius * 0.72, wheelRadius * 0.28, 12, 28);
+  positions.forEach(({ x, z, double }) => {
     const assembly = new THREE.Group();
     const strut = mesh(new THREE.CylinderGeometry(0.055, 0.07, 0.92, 8), metal, [0, -0.18, 0]);
     assembly.add(strut);
     const offsets = double ? [-0.17, 0.17] : [0];
-    offsets.forEach((zOffset) => assembly.add(mesh(wheelGeometry, tire, [0, -0.68, zOffset], [0, 0, Math.PI / 2])));
+    offsets.forEach((zOffset) => {
+      assembly.add(mesh(wheelGeometry, tire, [0, -0.68, zOffset], [0, Math.PI / 2, 0]));
+      assembly.add(mesh(new THREE.CylinderGeometry(wheelRadius * 0.55, wheelRadius * 0.55, 0.13, 20), metal, [0, -0.68, zOffset], [0, 0, Math.PI / 2]));
+    });
     const door = mesh(new THREE.BoxGeometry(0.08, 0.48, 0.32), underside, [Math.sign(x || 1) * 0.12, -0.18, 0]);
     assembly.add(door);
-    assembly.position.set(x, y, z);
+    assembly.position.set(x, -definition.gearHeight + wheelRadius + 0.68, z);
     group.add(assembly);
   });
   group.userData.gearHeight = definition.gearHeight;
@@ -386,7 +370,7 @@ export function createAircraft(definition: AircraftDefinition): THREE.Group {
     metalness: 0.2,
     clearcoat: 0.64,
     clearcoatRoughness: 0.18,
-    flatShading: true,
+    flatShading: false,
   });
   const aircraft =
     definition.id === 'skylark'
@@ -429,7 +413,7 @@ export function animateAircraftParts(aircraft: THREE.Object3D, speed: number): v
 
 export function disposeObject(object: THREE.Object3D): void {
   object.traverse((child) => {
-    if (!(child instanceof THREE.Mesh)) return;
+    if (!(child instanceof THREE.Mesh) && !(child instanceof THREE.Points)) return;
     child.geometry.dispose();
     const materials = Array.isArray(child.material) ? child.material : [child.material];
     materials.forEach((material) => {
